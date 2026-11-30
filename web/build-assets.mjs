@@ -17,3 +17,12 @@ await copyFile(
   new URL("src/admin.css", import.meta.url),
   new URL("dist/admin.css", import.meta.url),
 );
+
+await copyFile(
+  new URL("src/advanced-preview.html", import.meta.url),
+  new URL("dist/advanced-preview.html", import.meta.url),
+);
+await copyFile(
+  new URL("src/advanced-preview.css", import.meta.url),
+  new URL("dist/advanced-preview.css", import.meta.url),
+);

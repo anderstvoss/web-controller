@@ -1,7 +1,7 @@
 # M5 — Native family layouts and mapping
 
-Status: proposed implementation plan; neither lane is authorized to claim
-support from this document. Plan of record: [repository handoff](repository-handoff.md).
+Status: offline interactive layout and normalized input model implemented;
+native controller integration remains blocked by the respective M4 gates. Plan of record: [repository handoff](repository-handoff.md).
 Base: M2.5 PR #9; consume common M3 motion/session seams when available.
 Each lane's runtime work follows its own successful M4 gate, not the other
 family's gate. Split subsequent implementation/review by lane to avoid a
@@ -66,3 +66,22 @@ test with exact versions and pin; sampling/jitter and cleanup observations;
 documented supported/unsupported capabilities. Record status as implemented,
 host-enumerated or consumer-validated, never hardware parity by implication.
 Do not start blocked family implementation merely because the other passes.
+
+## Interactive layout preview
+
+The player server exposes `/advanced-preview` after the normal frontend build.
+This page is deliberately non-pairing: it has no WebSocket, credential or
+device-creation path. It lets an operator inspect normalized controls with
+multiple fingers before either native gate is cleared. Wii has an optional
+Nunchuk and an explicit touch-pointing surface, not optical IR. Ibex has
+independent pad contacts and deliberate click controls, grips, triggers and
+a stick. The input model separates click from touch and reports unavailable
+pressure as null. Both layouts release controls on pointer cancellation,
+focus loss, visibility change and family selection. Motion preview reports
+physical browser units, not native counts or calibrated controller data.
+
+Native integration is not enabled: the inherited pin lacks Ibex, Wii uses
+the separate supporting package, and neither M4 gate has been executed on
+the target host. The newer upstream root API and lockfile migration are a
+separate dependency change. The preview does not change the daemon's supported
+controller selector or imply that any game receives these inputs.
