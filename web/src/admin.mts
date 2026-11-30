@@ -3,6 +3,7 @@ import { describeSession, relativeExpiry } from "./admin-model.mjs";
 interface SessionView {
   id: number;
   status: string;
+  family: string | null;
   connections: number;
   frames: number;
   expires_in_seconds: number | null;

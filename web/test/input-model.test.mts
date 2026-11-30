@@ -72,3 +72,20 @@ test("encoded frames fit the protocol and preserve normalized axes", () => {
     ),
   );
 });
+
+test("motion snapshots are versioned and preserve missing sensor channels", () => {
+  const motion = {
+    sample_ms: 10,
+    acceleration: null,
+    gravity: [0, 0, 9.80665] as [number, number, number],
+    gyro: null,
+    orientation: 90,
+  };
+  const value = snapshot(newState(), 1, 11, motion);
+  assert.equal(value.v, 2);
+  assert.deepEqual(value.motion, motion);
+  motion.gravity[2] = 0;
+  assert.equal(value.motion?.gravity?.[2], 9.80665);
+  assert.equal(snapshot(newState(), 2, 12, null).v, 2);
+  assert.equal(snapshot(newState(), 2, 12, null).motion, undefined);
+});

@@ -12,7 +12,7 @@ use subtle::ConstantTimeEq;
 use tokio::sync::{oneshot, watch};
 
 use crate::{
-    device::{DeviceInput, run_xbox_owner},
+    device::{ControllerFamily, DeviceInput, run_owner},
     input::InputFrame,
 };
 
@@ -68,6 +68,7 @@ struct Session {
     expires: Option<Instant>,
     socket: Option<watch::Sender<()>>,
     device: Option<Device>,
+    family: Option<ControllerFamily>,
     closing: bool,
     connections: u64,
     frames: u64,
@@ -119,6 +120,7 @@ pub(crate) struct AdminSnapshot {
 pub(crate) struct SessionView {
     pub id: u64,
     pub status: &'static str,
+    pub family: Option<ControllerFamily>,
     pub connections: u64,
     pub frames: u64,
     pub expires_in_seconds: Option<u64>,
@@ -152,6 +154,14 @@ impl Sessions {
     }
 
     pub(crate) fn attach(&self, token: &str) -> Result<SocketLease, Error> {
+        self.attach_family(token, None)
+    }
+
+    pub(crate) fn attach_family(
+        &self,
+        token: &str,
+        family: Option<ControllerFamily>,
+    ) -> Result<SocketLease, Error> {
         let mut registry = self.lock();
         registry.expire();
         if registry.exposure_paused {
@@ -166,6 +176,11 @@ impl Sessions {
             return Err(Error::Busy);
         }
 
+        if session.family.is_some() && family.is_some() && session.family != family {
+            return Err(Error::Busy);
+        }
+        let family = session.family.or(family).unwrap_or_default();
+        session.family = Some(family);
         let (cancel, cancelled) = watch::channel(());
         session.socket = Some(cancel);
         Ok(SocketLease {
@@ -173,6 +188,7 @@ impl Sessions {
             id,
             cancelled,
             connected: false,
+            family,
         })
     }
 }
@@ -197,6 +213,7 @@ impl Registry {
                 SessionView {
                     id,
                     status,
+                    family: session.family,
                     connections: session.connections,
                     frames: session.frames,
                     expires_in_seconds: session
@@ -330,6 +347,7 @@ impl Registry {
                 expires: Some(Instant::now() + AUTH_TTL),
                 socket: None,
                 device: None,
+                family: None,
                 closing: false,
                 connections: 0,
                 frames: 0,
@@ -539,15 +557,20 @@ pub(crate) struct SocketLease {
     id: u64,
     pub(crate) cancelled: watch::Receiver<()>,
     connected: bool,
+    pub(crate) family: ControllerFamily,
 }
 
 impl SocketLease {
     pub(crate) fn start(&mut self) -> Option<watch::Receiver<bool>> {
         #[cfg(test)]
-        let owner = self.sessions.lock().owner.unwrap_or(run_xbox_owner);
-        #[cfg(not(test))]
-        let owner = run_xbox_owner;
-        self.start_with(owner)
+        {
+            let owner = self.sessions.lock().owner;
+            if let Some(owner) = owner {
+                return self.start_with(owner);
+            }
+        }
+        let family = self.family;
+        self.start_with(move |snapshots, startup| run_owner(family, snapshots, startup))
     }
 
     fn start_with(
@@ -650,6 +673,24 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use proptest::prelude::*;
+
+    #[test]
+    fn reconnect_cannot_change_controller_family() {
+        let sessions = Sessions::default();
+        let (_, qr, _) = sessions.lock().invite(false).unwrap();
+        let token = sessions.lock().redeem(&qr).unwrap();
+        let lease = sessions
+            .attach_family(&token, Some(crate::device::ControllerFamily::Dualsense))
+            .unwrap();
+        drop(lease);
+        assert!(
+            sessions
+                .attach_family(&token, Some(crate::device::ControllerFamily::Xbox360))
+                .is_err()
+        );
+        let lease = sessions.attach(&token).unwrap();
+        assert_eq!(lease.family, crate::device::ControllerFamily::Dualsense);
+    }
 
     #[test]
     fn admin_exposure_revokes_invites_joins_and_sessions() {

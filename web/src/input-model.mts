@@ -1,6 +1,14 @@
 // M1 full-state protocol model; also tested under Node's built-in test runner.
 export const BUTTON_COUNT = 15;
 
+export interface MotionFrame {
+  sample_ms: number;
+  acceleration: [number, number, number] | null;
+  gravity: [number, number, number] | null;
+  gyro: [number, number, number] | null;
+  orientation: number;
+}
+
 export interface InputState {
   buttons: boolean[];
   sticks: [number, number, number, number];
@@ -15,14 +23,20 @@ export function newState(): InputState {
   };
 }
 
-export function snapshot(state: InputState, seq: number, clientMs: number) {
+export function snapshot(
+  state: InputState,
+  seq: number,
+  clientMs: number,
+  motion?: MotionFrame | null,
+) {
   return {
-    v: 1 as const,
+    v: motion === undefined ? 1 : 2,
     seq,
     client_ms: clientMs,
     buttons: [...state.buttons],
     sticks: [...state.sticks],
     triggers: [...state.triggers],
+    ...(motion == null ? {} : { motion: structuredClone(motion) }),
   };
 }
 
