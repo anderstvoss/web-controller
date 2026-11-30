@@ -7,8 +7,30 @@ const WII_BUTTONS: [&str; 13] = [
     "Up", "Down", "Left", "Right", "A", "B", "Plus", "Minus", "Home", "One", "Two", "C", "Z",
 ];
 const IBEX_BUTTONS: [&str; 24] = [
-    "A", "B", "X", "Y", "Up", "Down", "Left", "Right", "Menu", "View", "Steam", "QAM", "L1", "R1",
-    "L2", "R2", "L3", "R3", "L4", "R4", "L5", "R5", "Left pad click", "Right pad click",
+    "A",
+    "B",
+    "X",
+    "Y",
+    "Up",
+    "Down",
+    "Left",
+    "Right",
+    "Menu",
+    "View",
+    "Steam",
+    "QAM",
+    "L1",
+    "R1",
+    "L2",
+    "R2",
+    "L3",
+    "R3",
+    "L4",
+    "R4",
+    "L5",
+    "R5",
+    "Left pad click",
+    "Right pad click",
 ];
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

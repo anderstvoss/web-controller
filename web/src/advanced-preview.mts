@@ -1,5 +1,5 @@
 import {
-   newLayout,
+  newLayout,
   position,
   releaseAll,
   releasePointer,
@@ -40,7 +40,9 @@ function renderState() {
       name !== undefined && state.buttons.has(name),
     );
   }
-  for (const surface of layout.querySelectorAll<HTMLElement>("[data-surface]")) {
+  for (const surface of layout.querySelectorAll<HTMLElement>(
+    "[data-surface]",
+  )) {
     const name = surface.dataset.surface;
     const contact = name === undefined ? undefined : state.surfaces.get(name);
     surface.textContent = contact
@@ -143,7 +145,16 @@ function buildLayout() {
     }
   } else {
     layout.append(
-      group("Shoulders and grips", ["L2", "L1", "L4", "L5", "R4", "R5", "R1", "R2"]),
+      group("Shoulders and grips", [
+        "L2",
+        "L1",
+        "L4",
+        "L5",
+        "R4",
+        "R5",
+        "R1",
+        "R2",
+      ]),
       group("D-pad", ["Up", "Left", "Right", "Down"]),
       group("Face buttons", ["Y", "X", "B", "A"]),
       surface("left-pad"),
@@ -151,7 +162,14 @@ function buildLayout() {
       group("Pad clicks", ["Left pad click", "Right pad click"]),
       surface("left-stick"),
       surface("right-stick"),
-      group("System and stick clicks", ["View", "Steam", "QAM", "Menu", "L3", "R3"]),
+      group("System and stick clicks", [
+        "View",
+        "Steam",
+        "QAM",
+        "Menu",
+        "L3",
+        "R3",
+      ]),
     );
   }
   renderState();
@@ -190,7 +208,7 @@ function captureMotion(event: DeviceMotionEvent) {
     gravity: g ? vector(g.x, g.y, g.z) : null,
     acceleration: a ? vector(a.x, a.y, a.z) : null,
     gyro: r ? vector(r.beta, r.gamma, r.alpha) : null,
-    orientation: ((screen.orientation?.angle ?? 0) % 360 + 360) % 360,
+    orientation: (((screen.orientation?.angle ?? 0) % 360) + 360) % 360,
   };
   motionStatus.textContent = "Raw browser sensor samples (not calibrated)";
 }

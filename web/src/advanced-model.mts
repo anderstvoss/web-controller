@@ -102,9 +102,7 @@ function acceptsButton(state: LayoutState, name: string): boolean {
     state.family === "wii" ? WII_BUTTONS : IBEX_BUTTONS;
   return (
     buttons.includes(name) &&
-    (state.family !== "wii" ||
-      state.nunchuk ||
-      (name !== "C" && name !== "Z"))
+    (state.family !== "wii" || state.nunchuk || (name !== "C" && name !== "Z"))
   );
 }
 
@@ -112,9 +110,7 @@ function acceptsSurface(state: LayoutState, name: string): boolean {
   if (state.family === "wii") {
     return name === "point" || (state.nunchuk && name === "nunchuk");
   }
-  return ["left-pad", "right-pad", "left-stick", "right-stick"].includes(
-    name,
-  );
+  return ["left-pad", "right-pad", "left-stick", "right-stick"].includes(name);
 }
 
 export function setButton(
@@ -179,9 +175,7 @@ export function releaseAll(state: LayoutState) {
 export function snapshot(state: LayoutState, now: number, seq = 0) {
   const contact = (name: string) => {
     const value = state.surfaces.get(name);
-    return value
-      ? { ...value, position: [...value.position] as Vec2 }
-      : null;
+    return value ? { ...value, position: [...value.position] as Vec2 } : null;
   };
   const motion =
     state.motion && now - state.motion.sample_ms <= 250 ? state.motion : null;

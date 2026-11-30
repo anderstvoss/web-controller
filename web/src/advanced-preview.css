@@ -7,7 +7,9 @@ body {
   padding: 1rem;
   background: #12151b;
   color: #edf0f6;
-  font: 1rem system-ui, sans-serif;
+  font:
+    1rem system-ui,
+    sans-serif;
 }
 a {
   color: #a4c9ff;
