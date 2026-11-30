@@ -1,6 +1,6 @@
 # M4 — Advanced-controller feasibility gates
 
-Status: proposed experiments; no runtime support or acceptance claimed.
+Status: executable opt-in gate runner added; live evidence not yet collected.
 Plan of record: [repository handoff](repository-handoff.md).
 Base: M2.5 PR #9; use shared owner/session infrastructure; M3 instrumentation
 is useful but not a prerequisite to standalone native-consumer probes.
@@ -64,3 +64,32 @@ service timing/cleanup, failures/reproduction, and pass/fail/untested outcome.
 Mark implemented, host-enumerated, consumer-validated separately. Record
 go/no-go for that lane, linked evidence and any upstream blocker or ADR.
 Run repository gates; no claim of live hardware tests from CI.
+
+## Executable gate runner
+
+`scripts/run-controller-gate.py` checks an exact, clean local upstream checkout,
+runs the locked native probe with no shell interpolation and records return
+codes, target and host environment. Output must be outside both repos; a
+successful exit is not a consumer-acceptance verdict.
+
+Current upstream candidate: [03f8ffec](https://github.com/anderstvoss/virtualgamepad/commit/03f8ffec18e82e1b9447475bdc4ccc69bc633936).
+Both Wii and Ibex have ordinary-root support there; alpha API changed since
+the daemon pin. Candidate experiments do not change Cargo.toml/Cargo.lock.
+
+Run each against the corresponding clean checkout (shell variables point to
+operator-selected checkout and new output directories):
+
+```sh
+python3 scripts/run-controller-gate.py wii --checkout "$VG_PIN" --output-dir "$WII_EVIDENCE"
+python3 scripts/run-controller-gate.py wii --revision candidate --checkout "$VG_CANDIDATE" --output-dir "$WII_NEW_EVIDENCE"
+python3 scripts/run-controller-gate.py ibex --revision candidate --checkout "$VG_CANDIDATE" --output-dir "$IBEX_EVIDENCE"
+python3 -m unittest discover -s scripts/tests -p test_controller_gate.py
+```
+
+The first uses the existing upstream ignored Wii host binding/extension
+probe. Candidate commands use the upstream xtask active SDL sweeps for each
+exact realization. Inspect the native JSON and logs; manually test Dolphin
+and the Steam client separately, including cleanup. A successful run with a
+candidate checkout does not qualify the daemon's current dependency. Confirm
+MotionPlus calibration resources, native sensor scaling and individual
+controls before authorizing the corresponding M5 lane.
