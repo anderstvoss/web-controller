@@ -1,9 +1,11 @@
 # M3 — Browser motion and native DualSense
 
 Status: implementation candidate; build and consumer acceptance unverified.
-The dedicated owner uses borrowed readiness and advertised deadlines with
-bounded snapshot checks; live cadence and motion scale/orientation require
-host validation. The gyro zero action uses one fresh stationary sample; no attitude
+The dedicated owner services on bounded polling (250 us to 2 ms) and advertised
+deadlines. Descriptor integration remains blocked: the pinned library exposes
+only a raw descriptor and the former Tokio registration API is deprecated as
+unsound. No unsafe code or lint exemption is introduced. Live cadence and
+motion scale/orientation require host validation. The gyro zero action uses one fresh stationary sample; no attitude
 fusion or touchpad is implemented. Select DualSense before PIN or join-request pairing;
 QR auto-pair initially selects the default Xbox layout. Existing latest-state transport can coalesce
 short transitions. These are explicit follow-up gates.

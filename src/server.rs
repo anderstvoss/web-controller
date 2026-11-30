@@ -228,7 +228,7 @@ async fn serve_socket(mut socket: WebSocket, mut lease: SocketLease) {
             Duration::from_secs(1),
             socket.send(Message::Text(match lease.family {
                 ControllerFamily::Xbox360 => "ready".into(),
-                family => format!("ready:{}", family.name()).into(),
+                family @ ControllerFamily::Dualsense => format!("ready:{}", family.name()).into(),
             }))
         )
         .await,

@@ -67,7 +67,7 @@ function captureMotion(event: DeviceMotionEvent) {
   const gyro = rawGyro
     ? vector(rawGyro[0] - bias[0], rawGyro[1] - bias[1], rawGyro[2] - bias[2])
     : null;
-  const angle = ((screen.orientation?.angle ?? 0) % 360 + 360) % 360;
+  const angle = (((screen.orientation?.angle ?? 0) % 360) + 360) % 360;
   motion = {
     sample_ms: now,
     acceleration: a ? vector(a.x, a.y, a.z) : null,
@@ -112,19 +112,22 @@ required<HTMLButtonElement>("#enable-motion").addEventListener(
   },
 );
 
-required<HTMLButtonElement>("#calibrate-motion").addEventListener("click", () => {
-  if (!motion?.gyro || performance.now() - motion.sample_ms > 250) {
-    motionStatus.textContent = "No fresh gyro sample to calibrate";
-    return;
-  }
-  bias = [
-    bias[0] + motion.gyro[0],
-    bias[1] + motion.gyro[1],
-    bias[2] + motion.gyro[2],
-  ];
-  motion = null;
-  motionStatus.textContent = "Gyro bias zeroed; gravity unchanged";
-});
+required<HTMLButtonElement>("#calibrate-motion").addEventListener(
+  "click",
+  () => {
+    if (!motion?.gyro || performance.now() - motion.sample_ms > 250) {
+      motionStatus.textContent = "No fresh gyro sample to calibrate";
+      return;
+    }
+    bias = [
+      bias[0] + motion.gyro[0],
+      bias[1] + motion.gyro[1],
+      bias[2] + motion.gyro[2],
+    ];
+    motion = null;
+    motionStatus.textContent = "Gyro bias zeroed; gravity unchanged";
+  },
+);
 
 function setStatus(message: string) {
   status.textContent = message;
@@ -141,8 +144,7 @@ function sendSnapshot() {
   }
   sequence += 1;
   const now = performance.now();
-  const currentMotion =
-    motion && now - motion.sample_ms <= 250 ? motion : null;
+  const currentMotion = motion && now - motion.sample_ms <= 250 ? motion : null;
   if (activeFamily === "dualsense" && motionListening) {
     motionStatus.textContent = currentMotion
       ? `Gyro: ${currentMotion.gyro ? "available" : "missing"} · Gravity: ${currentMotion.gravity ? "available" : "missing"} · ${eventInterval > 0 ? Math.round(1000 / eventInterval) : 0} Hz`
@@ -303,15 +305,15 @@ function connect() {
         ? ["Cross", "Circle", "Square", "Triangle", "L1", "R1"]
         : ["A", "B", "X", "Y", "LB", "RB"];
     for (const [index, label] of labels.entries()) {
-      required<HTMLButtonElement>(`[data-button="${index}"]`).textContent = label;
+      required<HTMLButtonElement>(`[data-button="${index}"]`).textContent =
+        label;
     }
     selectedFamily = activeFamily;
     motionPanel.classList.toggle("hidden", activeFamily !== "dualsense");
     ready = true;
     reconnectUntil = null;
     sequence = 0;
-    const label =
-      activeFamily === "dualsense" ? "DualSense" : "Xbox 360-style";
+    const label = activeFamily === "dualsense" ? "DualSense" : "Xbox 360-style";
     setStatus(`${label} connected`);
     pairView.classList.add("hidden");
     controller.classList.remove("hidden");
