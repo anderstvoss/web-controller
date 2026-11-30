@@ -22,6 +22,11 @@
         Scan the host’s QR invite, enter its one-time PIN, or request approval.
         This page requires a trusted HTTPS connection.
       </p>
+      <label for="family">Controller family</label>
+      <select id="family">
+        <option value="">Xbox 360-style / resume existing</option>
+        <option value="dualsense">DualSense (experimental motion)</option>
+      </select>
       <form id="pair-form">
         <label for="pair-code">Pairing code</label>
         <input
@@ -43,8 +48,13 @@
     <main
       id="controller"
       class="controller hidden"
-      aria-label="Xbox 360-style touchscreen controller"
+      aria-label="Touchscreen controller"
     >
+      <section id="motion-panel" class="hidden" aria-label="Motion controls">
+        <button id="enable-motion" type="button">Enable motion</button>
+        <button id="calibrate-motion" type="button">Zero gyro (hold still)</button>
+        <span id="motion-status" role="status">Motion not enabled</span>
+      </section>
       <section class="shoulders" aria-label="Shoulder controls">
         <div class="shoulder">
           <button type="button" class="touchbutton trigger" data-trigger="0">

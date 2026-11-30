@@ -1,5 +1,6 @@
 import {
   BUTTON_COUNT,
+  type MotionFrame,
   newState,
   snapshot,
   setStick,
@@ -29,6 +30,83 @@ let reconnectUntil: number | null = null;
 let retryTimer: number | undefined;
 const joinButton = required<HTMLElement>("#request-join");
 const endButton = required<HTMLElement>("#end-session");
+const familySelect = required<HTMLSelectElement>("#family");
+const motionPanel = required<HTMLElement>("#motion-panel");
+const motionStatus = required<HTMLElement>("#motion-status");
+let selectedFamily = "";
+let activeFamily = "xbox360";
+let motion: MotionFrame | null = null;
+let bias: [number, number, number] = [0, 0, 0];
+let motionListening = false;
+let lastSensorMs: number | null = null;
+let eventInterval = 0;
+
+function vector(x: number | null, y: number | null, z: number | null):
+  [number, number, number] | null {
+  return x !== null && y !== null && z !== null &&
+    Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+    ? [x, y, z]
+    : null;
+}
+
+function captureMotion(event: DeviceMotionEvent) {
+  if (!ready || activeFamily !== "dualsense" || document.hidden) return;
+  const now = performance.now();
+  const a = event.acceleration;
+  const g = event.accelerationIncludingGravity;
+  const r = event.rotationRate;
+  // DeviceMotion beta/gamma/alpha are rotations about X/Y/Z respectively.
+  const rawGyro = r ? vector(r.beta, r.gamma, r.alpha) : null;
+  const gyro = rawGyro
+    ? vector(rawGyro[0] - bias[0], rawGyro[1] - bias[1], rawGyro[2] - bias[2])
+    : null;
+  const angle = ((screen.orientation?.angle ?? 0) % 360 + 360) % 360;
+  motion = {
+    sample_ms: now,
+    acceleration: a ? vector(a.x, a.y, a.z) : null,
+    gravity: g ? vector(g.x, g.y, g.z) : null,
+    gyro,
+    orientation: [0, 90, 180, 270].includes(angle) ? angle : 0,
+  };
+  if (lastSensorMs !== null) {
+    const delta = now - lastSensorMs;
+    eventInterval = eventInterval === 0 ? delta : 0.9 * eventInterval + 0.1 * delta;
+  }
+  lastSensorMs = now;
+}
+
+required<HTMLButtonElement>("#enable-motion").addEventListener("click", async () => {
+  if (typeof DeviceMotionEvent === "undefined") {
+    motionStatus.textContent = "Motion API unavailable";
+    return;
+  }
+  const api = DeviceMotionEvent as typeof DeviceMotionEvent & {
+    requestPermission?: () => Promise<string>;
+  };
+  try {
+    if (api.requestPermission && (await api.requestPermission()) !== "granted") {
+      motionStatus.textContent = "Motion permission denied";
+      return;
+    }
+    if (!motionListening) {
+      window.addEventListener("devicemotion", captureMotion);
+      motionListening = true;
+    }
+    motionStatus.textContent = "Waiting for sensor samples";
+  } catch {
+    motionStatus.textContent = "Motion permission failed";
+  }
+});
+
+required<HTMLButtonElement>("#calibrate-motion").addEventListener("click", () => {
+  if (!motion?.gyro || performance.now() - motion.sample_ms > 250) {
+    motionStatus.textContent = "No fresh gyro sample to calibrate";
+    return;
+  }
+  bias = [bias[0] + motion.gyro[0], bias[1] + motion.gyro[1], bias[2] + motion.gyro[2]];
+  motion = null;
+  motionStatus.textContent = "Gyro bias zeroed; gravity unchanged";
+});
 
 function setStatus(message: string) {
   status.textContent = message;
@@ -44,11 +122,23 @@ function sendSnapshot() {
     return;
   }
   sequence += 1;
-  socket.send(JSON.stringify(snapshot(state, sequence, performance.now())));
+  const now = performance.now();
+  const currentMotion = motion && now - motion.sample_ms <= 250 ? motion : null;
+  if (activeFamily === "dualsense" && motionListening) {
+    motionStatus.textContent = currentMotion
+      ? `Gyro: ${currentMotion.gyro ? "available" : "missing"} · Gravity: ${currentMotion.gravity ? "available" : "missing"} · ${eventInterval > 0 ? Math.round(1000 / eventInterval) : 0} Hz`
+      : "No fresh sensor sample";
+  }
+  socket.send(JSON.stringify(snapshot(
+    state, sequence, now, activeFamily === "dualsense" ? currentMotion : undefined,
+  )));
 }
 
 function resetControls() {
   activePointers.clear();
+  motion = null;
+  lastSensorMs = null;
+  eventInterval = 0;
   neutralize(state);
   document
     .querySelectorAll(".pressed")
@@ -173,17 +263,21 @@ function connect() {
   if (socket) return;
   const uri = new URL("/input", window.location.href);
   uri.protocol = "wss:";
+  if (selectedFamily) uri.searchParams.set("family", selectedFamily);
   const connection = new WebSocket(uri);
   socket = connection;
   connection.addEventListener("message", (event: MessageEvent<unknown>) => {
-    if (event.data !== "ready") {
+    if (event.data !== "ready" && event.data !== "ready:dualsense") {
       errorText.textContent = "Host failed to create controller";
       return;
     }
+    activeFamily = event.data === "ready:dualsense" ? "dualsense" : "xbox360";
+    selectedFamily = activeFamily;
+    motionPanel.classList.toggle("hidden", activeFamily !== "dualsense");
     ready = true;
     reconnectUntil = null;
     sequence = 0;
-    setStatus("Controller connected");
+    setStatus(activeFamily === "dualsense" ? "DualSense connected" : "Controller connected");
     pairView.classList.add("hidden");
     controller.classList.remove("hidden");
     intervalId = window.setInterval(sendSnapshot, 1000 / 60);
@@ -254,6 +348,8 @@ async function pairAction(action: () => Promise<void>) {
   reconnectUntil = null;
   connecting = true;
   errorText.textContent = "";
+  selectedFamily = familySelect.value;
+  bias = [0, 0, 0];
   try {
     await action();
     connect();

@@ -7,11 +7,43 @@ use std::{
 
 use tokio::sync::{oneshot, watch};
 use virtualgamepad::{
-    CreationOptions, DigitalControlUpdate, DpadDirection, RealizationId, Xbox360Axis,
-    Xbox360Control, Xbox360Controller, Xbox360Trigger, create_xbox360,
+    CreationOptions, DigitalControlUpdate, DpadDirection, DualSenseAxis, DualSenseControl,
+    DualSenseController, DualSenseTrigger, MotionSample, RealizationId, Xbox360Axis,
+    Xbox360Control, Xbox360Controller, Xbox360Trigger, create_dualsense, create_xbox360,
 };
 
-use crate::input::InputFrame;
+use crate::input::{InputFrame, MotionFrame};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControllerFamily {
+    #[default]
+    Xbox360,
+    Dualsense,
+}
+
+impl ControllerFamily {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Xbox360 => "xbox360",
+            Self::Dualsense => "dualsense",
+        }
+    }
+}
+
+const SONY_BUTTONS: [DualSenseControl; 11] = [
+    DualSenseControl::Cross,
+    DualSenseControl::Circle,
+    DualSenseControl::Square,
+    DualSenseControl::Triangle,
+    DualSenseControl::L1,
+    DualSenseControl::R1,
+    DualSenseControl::Create,
+    DualSenseControl::Options,
+    DualSenseControl::PlayStation,
+    DualSenseControl::LeftStickPress,
+    DualSenseControl::RightStickPress,
+];
 
 const BUTTONS: [Xbox360Control; 11] = [
     Xbox360Control::A,
@@ -62,7 +94,7 @@ fn evdev_stick(x: f32, y: f32) -> (Xbox360Axis, Xbox360Axis) {
     (stick_axis(x), stick_axis(-y))
 }
 
-fn apply(device: &mut Xbox360Controller, frame: &InputFrame) -> Result<(), String> {
+fn apply_xbox(device: &mut Xbox360Controller, frame: &InputFrame) -> Result<(), String> {
     for (index, control) in BUTTONS.iter().copied().enumerate() {
         device
             .set_native(control, frame.buttons[index])
@@ -96,7 +128,11 @@ fn apply(device: &mut Xbox360Controller, frame: &InputFrame) -> Result<(), Strin
 
 #[expect(clippy::float_cmp, reason = "only identical snapshots are redundant")]
 fn same_controls(lhs: &InputFrame, rhs: &InputFrame) -> bool {
-    lhs.buttons == rhs.buttons && lhs.sticks == rhs.sticks && lhs.triggers == rhs.triggers
+    lhs.buttons == rhs.buttons
+        && lhs.sticks == rhs.sticks
+        && lhs.triggers == rhs.triggers
+        && lhs.motion == rhs.motion
+        && (lhs.motion.is_none() || lhs.client_ms == rhs.client_ms)
 }
 
 #[derive(Clone, Default)]
@@ -105,7 +141,7 @@ pub struct DeviceInput {
     pub frame: Option<InputFrame>,
 }
 
-fn neutralize(device: &mut Xbox360Controller) -> Result<(), String> {
+fn neutralize_xbox(device: &mut Xbox360Controller) -> Result<(), String> {
     device.neutralize().map_err(|error| error.to_string())?;
     device.commit().map_err(|error| error.to_string())
 }
@@ -118,10 +154,21 @@ fn neutralize(device: &mut Xbox360Controller) -> Result<(), String> {
 /// # Errors
 /// Returns an error if creation, input application, servicing or neutralization fails.
 pub fn run_xbox_owner(
+    input: watch::Receiver<DeviceInput>,
+    startup: oneshot::Sender<Result<(), String>>,
+) -> Result<(), String> {
+    run_owner(ControllerFamily::Xbox360, input, startup)
+}
+
+/// Create and run one exact controller personality on its own blocking owner.
+/// # Errors
+/// Returns native creation, servicing, input or cleanup failures.
+pub fn run_owner(
+    family: ControllerFamily,
     mut input: watch::Receiver<DeviceInput>,
     startup: oneshot::Sender<Result<(), String>>,
 ) -> Result<(), String> {
-    let mut device = match create_xbox360(CreationOptions::new(RealizationId::LINUX_UINPUT)) {
+    let mut device = match OwnedDevice::create(family) {
         Ok(device) => device,
         Err(error) => {
             let message = error.to_string();
@@ -140,7 +187,7 @@ pub fn run_xbox_owner(
         if changed {
             let next = input.borrow_and_update().clone();
             if (next.connection != connection || next.frame.is_none()) && !stale {
-                if let Err(error) = neutralize(&mut device) {
+                if let Err(error) = device.neutralize() {
                     outcome = Err(error);
                     break;
                 }
@@ -155,7 +202,7 @@ pub fn run_xbox_owner(
                     .as_ref()
                     .is_none_or(|old| !same_controls(old, &frame))
                 {
-                    if let Err(error) = apply(&mut device, &frame) {
+                    if let Err(error) = device.apply(&frame) {
                         outcome = Err(error);
                         break;
                     }
@@ -165,7 +212,7 @@ pub fn run_xbox_owner(
         }
 
         if !stale && last_seen.elapsed() > INPUT_TIMEOUT {
-            if let Err(error) = neutralize(&mut device) {
+            if let Err(error) = device.neutralize() {
                 outcome = Err(error);
                 break;
             }
@@ -173,8 +220,8 @@ pub fn run_xbox_owner(
             last_controls = None;
         }
 
-        if let Err(error) = device.service(&mut |_| {}) {
-            outcome = Err(error.to_string());
+        if let Err(error) = device.service() {
+            outcome = Err(error);
             break;
         }
 
@@ -186,15 +233,142 @@ pub fn run_xbox_owner(
         thread::sleep(delay.max(Duration::from_micros(250)));
     }
 
-    let cleanup = neutralize(&mut device);
+    let cleanup = device.neutralize();
     device.close();
     outcome.and(cleanup)
+}
+
+// The pinned upstream calibration advertises 8192 counts/g and 16 counts/(deg/s).
+// Its encoder handles the native gyro wire permutation; do not repeat it here.
+// Screen orientation is a provisional controller-body convention, subject to host tests.
+fn rotate([x, y, z]: [f32; 3], angle: u16) -> [f32; 3] {
+    match angle {
+        90 => [y, -x, z],
+        180 => [-x, -y, z],
+        270 => [-y, x, z],
+        _ => [x, y, z],
+    }
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "rounded and saturated native counts")]
+fn counts(value: f32, scale: f32) -> i16 {
+    (value * scale).round().clamp(-32767.0, 32767.0) as i16
+}
+
+fn motion_sample(motion: Option<&MotionFrame>, now: f64) -> MotionSample {
+    let fresh = motion.filter(|sample| now - sample.sample_ms <= 250.0);
+    let acceleration = fresh.and_then(|sample| {
+        sample.gravity.map(|values| rotate(values, sample.orientation))
+    });
+    let gyro = fresh.and_then(|sample| {
+        sample.gyro.map(|values| rotate(values, sample.orientation))
+    });
+    MotionSample {
+        accelerometer: acceleration.unwrap_or([0.0; 3]).map(|v| counts(v, 8192.0 / 9.80665)),
+        gyroscope: gyro.unwrap_or([0.0; 3]).map(|v| counts(v, 16.0)),
+    }
+}
+
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "bounded native byte")]
+fn sony_axis(value: f32) -> DualSenseAxis {
+    DualSenseAxis::new((128.0 + value.clamp(-1.0, 1.0) * 127.0).round() as u8)
+}
+
+fn apply_sony(device: &mut DualSenseController, frame: &InputFrame) -> Result<(), String> {
+    for (index, control) in SONY_BUTTONS.iter().copied().enumerate() {
+        device.set_native(control, frame.buttons[index]).map_err(|error| error.to_string())?;
+    }
+    for (index, direction) in DPAD.iter().copied().enumerate() {
+        device.set_digital(DigitalControlUpdate::Dpad {
+            direction,
+            pressed: frame.buttons[SONY_BUTTONS.len() + index],
+        }).map_err(|error| error.to_string())?;
+    }
+    let [lx, ly, rx, ry] = frame.sticks;
+    device.set_left_stick(sony_axis(lx), sony_axis(-ly)).map_err(|error| error.to_string())?;
+    device.set_right_stick(sony_axis(rx), sony_axis(-ry)).map_err(|error| error.to_string())?;
+    device.set_triggers(
+        DualSenseTrigger::new(trigger_axis(frame.triggers[0]).raw()),
+        DualSenseTrigger::new(trigger_axis(frame.triggers[1]).raw()),
+    ).map_err(|error| error.to_string())?;
+    device.set_motion(motion_sample(frame.motion.as_ref(), frame.client_ms))
+        .map_err(|error| error.to_string())?;
+    device.commit().map_err(|error| error.to_string())
+}
+
+enum OwnedDevice {
+    Xbox(Box<Xbox360Controller>),
+    Sony(Box<DualSenseController>),
+}
+
+impl OwnedDevice {
+    fn create(family: ControllerFamily) -> Result<Self, String> {
+        match family {
+            ControllerFamily::Xbox360 => create_xbox360(CreationOptions::new(RealizationId::LINUX_UINPUT))
+                .map(|device| Self::Xbox(Box::new(device))).map_err(|error| error.to_string()),
+            ControllerFamily::Dualsense => create_dualsense(CreationOptions::new(RealizationId::LINUX_UHID_USB))
+                .map(|device| Self::Sony(Box::new(device))).map_err(|error| error.to_string()),
+        }
+    }
+
+    fn apply(&mut self, frame: &InputFrame) -> Result<(), String> {
+        match self {
+            Self::Xbox(device) => apply_xbox(device, frame),
+            Self::Sony(device) => apply_sony(device, frame),
+        }
+    }
+
+    fn neutralize(&mut self) -> Result<(), String> {
+        match self {
+            Self::Xbox(device) => neutralize_xbox(device),
+            Self::Sony(device) => {
+                device.neutralize().map_err(|error| error.to_string())?;
+                device.commit().map_err(|error| error.to_string())
+            }
+        }
+    }
+
+    fn service(&mut self) -> Result<(), String> {
+        match self {
+            Self::Xbox(device) => device.service(&mut |_| {}).map_err(|error| error.to_string()),
+            Self::Sony(device) => device.service(&mut |_| {}).map_err(|error| error.to_string()),
+        }
+    }
+
+    fn next_service_in(&self) -> Option<Duration> {
+        match self {
+            Self::Xbox(device) => device.next_service_in(),
+            Self::Sony(device) => device.next_service_in(),
+        }
+    }
+
+    fn close(&mut self) {
+        match self {
+            Self::Xbox(device) => device.close(),
+            Self::Sony(device) => device.close(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{evdev_stick, same_controls, stick_axis, trigger_axis};
     use crate::input::InputFrame;
+
+    #[test]
+    fn motion_counts_and_freshness() {
+        let sample = crate::input::MotionFrame {
+            sample_ms: 10.0,
+            acceleration: None,
+            gravity: Some([0.0, 0.0, 9.80665]),
+            gyro: Some([10.0, 0.0, 0.0]),
+            orientation: 90,
+        };
+        let native = super::motion_sample(Some(&sample), 11.0);
+        assert_eq!(native.accelerometer, [0, 0, 8192]);
+        assert_eq!(native.gyroscope, [0, -160, 0]);
+        assert_eq!(super::motion_sample(Some(&sample), 300.0).gyroscope, [0; 3]);
+    }
 
     #[test]
     fn maps_axis_extremes_and_neutral() {

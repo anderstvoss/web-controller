@@ -9,7 +9,7 @@ use std::{
 use axum::{
     Json, Router,
     extract::{
-        DefaultBodyLimit, State,
+        DefaultBodyLimit, Query, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, Uri, header},
@@ -21,7 +21,8 @@ use tokio::net::TcpListener;
 
 use crate::{
     admin,
-    input::parse_frame,
+    device::ControllerFamily,
+    input::{MAX_FRAME_BYTES, parse_frame},
     operator,
     sessions::{Error, Sessions, SocketLease},
 };
@@ -172,7 +173,14 @@ async fn end_session(State(state): State<ServiceState>, headers: HeaderMap) -> R
         .into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InputQuery {
+    family: Option<ControllerFamily>,
+}
+
 async fn upgrade(
+    Query(query): Query<InputQuery>,
     ws: WebSocketUpgrade,
     State(state): State<ServiceState>,
     headers: HeaderMap,
@@ -183,10 +191,14 @@ async fn upgrade(
     let Some(token) = cookie(&headers, SESSION) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    match state.sessions.attach(token) {
+    let attached = match query.family {
+        Some(family) => state.sessions.attach_family(token, Some(family)),
+        None => state.sessions.attach(token),
+    };
+    match attached {
         Ok(lease) => ws
-            .max_frame_size(512)
-            .max_message_size(512)
+            .max_frame_size(MAX_FRAME_BYTES)
+            .max_message_size(MAX_FRAME_BYTES)
             .on_upgrade(move |socket| serve_socket(socket, lease))
             .into_response(),
         Err(error) => failure(error),
@@ -214,7 +226,10 @@ async fn serve_socket(mut socket: WebSocket, mut lease: SocketLease) {
     if !matches!(
         tokio::time::timeout(
             Duration::from_secs(1),
-            socket.send(Message::Text("ready".into()))
+            socket.send(Message::Text(match lease.family {
+                ControllerFamily::Xbox360 => "ready".into(),
+                family => format!("ready:{}", family.name()).into(),
+            }))
         )
         .await,
         Ok(Ok(()))

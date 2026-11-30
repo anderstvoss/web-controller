@@ -4,6 +4,32 @@ use serde::{Deserialize, Serialize};
 /// Controls: A, B, X, Y, LB, RB, Back, Start, Guide, L3, R3,
 /// D-up, D-down, D-left, D-right.
 pub const BUTTON_COUNT: usize = 15;
+pub const MAX_FRAME_BYTES: usize = 1024;
+
+/// Browser physical units, in device coordinates (X right, Y top, Z outward).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MotionFrame {
+    pub sample_ms: f64,
+    pub acceleration: Option<[f32; 3]>,
+    pub gravity: Option<[f32; 3]>,
+    pub gyro: Option<[f32; 3]>,
+    pub orientation: u16,
+}
+
+impl MotionFrame {
+    fn valid(&self, now: f64) -> bool {
+        self.sample_ms.is_finite()
+            && self.sample_ms >= 0.0
+            && self.sample_ms <= now
+            && matches!(self.orientation, 0 | 90 | 180 | 270)
+            && [self.acceleration, self.gravity, self.gyro]
+                .into_iter()
+                .flatten()
+                .flatten()
+                .all(|value| value.is_finite() && value.abs() <= 10_000.0)
+    }
+}
 
 /// A complete controller state; never interpret as a patch or delta.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -20,6 +46,8 @@ pub struct InputFrame {
     pub sticks: [f32; 4],
     /// Left and right triggers in 0..=1.
     pub triggers: [f32; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<MotionFrame>,
 }
 
 impl Default for InputFrame {
@@ -31,6 +59,7 @@ impl Default for InputFrame {
             buttons: [false; BUTTON_COUNT],
             sticks: [0.0; 4],
             triggers: [0.0; 2],
+            motion: None,
         }
     }
 }
@@ -41,7 +70,7 @@ impl InputFrame {
     /// # Errors
     /// Returns a static diagnostic for unsupported or out-of-range input.
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.v != 1 {
+        if !matches!(self.v, 1 | 2) || (self.v == 1 && self.motion.is_some()) {
             return Err("unsupported input version");
         }
         if !self.client_ms.is_finite() || self.client_ms < 0.0 {
@@ -61,6 +90,9 @@ impl InputFrame {
         {
             return Err("trigger outside normalized range");
         }
+        if self.motion.as_ref().is_some_and(|motion| !motion.valid(self.client_ms)) {
+            return Err("invalid motion sample");
+        }
         Ok(())
     }
 }
@@ -70,7 +102,7 @@ impl InputFrame {
 /// # Errors
 /// Rejects JSON syntax, missing fields and invalid normalized inputs.
 pub fn parse_frame(bytes: &[u8]) -> Result<InputFrame, &'static str> {
-    if bytes.len() > 512 {
+    if bytes.len() > MAX_FRAME_BYTES {
         return Err("frame too large");
     }
     let frame: InputFrame = serde_json::from_slice(bytes).map_err(|_| "invalid input JSON")?;
@@ -116,7 +148,33 @@ mod tests {
 
     #[test]
     fn rejects_oversized_frames() {
-        assert!(parse_frame(&[b'a'; 513]).is_err());
+        assert!(parse_frame(&[b'a'; 1025]).is_err());
+    }
+
+    #[test]
+    fn motion_version_timestamp_and_orientation_are_validated() {
+        let mut frame = InputFrame {
+            v: 2,
+            client_ms: 100.0,
+            motion: Some(super::MotionFrame {
+                sample_ms: 99.0,
+                acceleration: None,
+                gravity: Some([0.0, 0.0, 9.80665]),
+                gyro: Some([1.0, 2.0, 3.0]),
+                orientation: 90,
+            }),
+            ..InputFrame::default()
+        };
+        assert!(frame.validate().is_ok());
+        assert_eq!(parse_frame(&serde_json::to_vec(&frame).unwrap()).unwrap(), frame);
+        frame.v = 1;
+        assert!(frame.validate().is_err());
+        frame.v = 2;
+        frame.motion.as_mut().unwrap().sample_ms = 101.0;
+        assert!(frame.validate().is_err());
+        frame.motion.as_mut().unwrap().sample_ms = 99.0;
+        frame.motion.as_mut().unwrap().orientation = 45;
+        assert!(frame.validate().is_err());
     }
 
     proptest! {
@@ -138,7 +196,7 @@ mod tests {
         }
 
         #[test]
-        fn malformed_buffers_never_pass_validation(data in proptest::collection::vec(any::<u8>(), 513..800)) {
+        fn malformed_buffers_never_pass_validation(data in proptest::collection::vec(any::<u8>(), 1025..1300)) {
             prop_assert!(parse_frame(&data).is_err());
         }
     }
