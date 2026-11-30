@@ -250,7 +250,10 @@ fn rotate([x, y, z]: [f32; 3], angle: u16) -> [f32; 3] {
     }
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "rounded and saturated native counts")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "rounded and saturated native counts"
+)]
 fn counts(value: f32, scale: f32) -> i16 {
     (value * scale).round().clamp(-32767.0, 32767.0) as i16
 }
@@ -258,40 +261,58 @@ fn counts(value: f32, scale: f32) -> i16 {
 fn motion_sample(motion: Option<&MotionFrame>, now: f64) -> MotionSample {
     let fresh = motion.filter(|sample| now - sample.sample_ms <= 250.0);
     let acceleration = fresh.and_then(|sample| {
-        sample.gravity.map(|values| rotate(values, sample.orientation))
+        sample
+            .gravity
+            .map(|values| rotate(values, sample.orientation))
     });
-    let gyro = fresh.and_then(|sample| {
-        sample.gyro.map(|values| rotate(values, sample.orientation))
-    });
+    let gyro =
+        fresh.and_then(|sample| sample.gyro.map(|values| rotate(values, sample.orientation)));
     MotionSample {
-        accelerometer: acceleration.unwrap_or([0.0; 3]).map(|v| counts(v, 8192.0 / 9.80665)),
+        accelerometer: acceleration
+            .unwrap_or([0.0; 3])
+            .map(|v| counts(v, 8192.0 / 9.80665)),
         gyroscope: gyro.unwrap_or([0.0; 3]).map(|v| counts(v, 16.0)),
     }
 }
 
-#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "bounded native byte")]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "bounded native byte"
+)]
 fn sony_axis(value: f32) -> DualSenseAxis {
-    DualSenseAxis::new((128.0 + value.clamp(-1.0, 1.0) * 127.0).round() as u8)
+    DualSenseAxis::new(((value.clamp(-1.0, 1.0) + 1.0) * 127.5).round() as u8)
 }
 
 fn apply_sony(device: &mut DualSenseController, frame: &InputFrame) -> Result<(), String> {
     for (index, control) in SONY_BUTTONS.iter().copied().enumerate() {
-        device.set_native(control, frame.buttons[index]).map_err(|error| error.to_string())?;
+        device
+            .set_native(control, frame.buttons[index])
+            .map_err(|error| error.to_string())?;
     }
     for (index, direction) in DPAD.iter().copied().enumerate() {
-        device.set_digital(DigitalControlUpdate::Dpad {
-            direction,
-            pressed: frame.buttons[SONY_BUTTONS.len() + index],
-        }).map_err(|error| error.to_string())?;
+        device
+            .set_digital(DigitalControlUpdate::Dpad {
+                direction,
+                pressed: frame.buttons[SONY_BUTTONS.len() + index],
+            })
+            .map_err(|error| error.to_string())?;
     }
     let [lx, ly, rx, ry] = frame.sticks;
-    device.set_left_stick(sony_axis(lx), sony_axis(-ly)).map_err(|error| error.to_string())?;
-    device.set_right_stick(sony_axis(rx), sony_axis(-ry)).map_err(|error| error.to_string())?;
-    device.set_triggers(
-        DualSenseTrigger::new(trigger_axis(frame.triggers[0]).raw()),
-        DualSenseTrigger::new(trigger_axis(frame.triggers[1]).raw()),
-    ).map_err(|error| error.to_string())?;
-    device.set_motion(motion_sample(frame.motion.as_ref(), frame.client_ms))
+    device
+        .set_left_stick(sony_axis(lx), sony_axis(-ly))
+        .map_err(|error| error.to_string())?;
+    device
+        .set_right_stick(sony_axis(rx), sony_axis(-ry))
+        .map_err(|error| error.to_string())?;
+    device
+        .set_triggers(
+            DualSenseTrigger::new(trigger_axis(frame.triggers[0]).raw()),
+            DualSenseTrigger::new(trigger_axis(frame.triggers[1]).raw()),
+        )
+        .map_err(|error| error.to_string())?;
+    device
+        .set_motion(motion_sample(frame.motion.as_ref(), frame.client_ms))
         .map_err(|error| error.to_string())?;
     device.commit().map_err(|error| error.to_string())
 }
@@ -304,10 +325,16 @@ enum OwnedDevice {
 impl OwnedDevice {
     fn create(family: ControllerFamily) -> Result<Self, String> {
         match family {
-            ControllerFamily::Xbox360 => create_xbox360(CreationOptions::new(RealizationId::LINUX_UINPUT))
-                .map(|device| Self::Xbox(Box::new(device))).map_err(|error| error.to_string()),
-            ControllerFamily::Dualsense => create_dualsense(CreationOptions::new(RealizationId::LINUX_UHID_USB))
-                .map(|device| Self::Sony(Box::new(device))).map_err(|error| error.to_string()),
+            ControllerFamily::Xbox360 => {
+                create_xbox360(CreationOptions::new(RealizationId::LINUX_UINPUT))
+                    .map(|device| Self::Xbox(Box::new(device)))
+                    .map_err(|error| error.to_string())
+            }
+            ControllerFamily::Dualsense => {
+                create_dualsense(CreationOptions::new(RealizationId::LINUX_UHID_USB))
+                    .map(|device| Self::Sony(Box::new(device)))
+                    .map_err(|error| error.to_string())
+            }
         }
     }
 
@@ -330,8 +357,12 @@ impl OwnedDevice {
 
     fn service(&mut self) -> Result<(), String> {
         match self {
-            Self::Xbox(device) => device.service(&mut |_| {}).map_err(|error| error.to_string()),
-            Self::Sony(device) => device.service(&mut |_| {}).map_err(|error| error.to_string()),
+            Self::Xbox(device) => device
+                .service(&mut |_| {})
+                .map_err(|error| error.to_string()),
+            Self::Sony(device) => device
+                .service(&mut |_| {})
+                .map_err(|error| error.to_string()),
         }
     }
 

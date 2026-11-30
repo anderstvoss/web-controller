@@ -5,6 +5,7 @@ export function relativeExpiry(seconds: number | null): string {
 export function describeSession(session: {
   id: number;
   status: string;
+  family?: string | null;
   connections: number;
   frames: number;
   expires_in_seconds: number | null;
@@ -13,5 +14,6 @@ export function describeSession(session: {
     session.expires_in_seconds === null
       ? "no expiration"
       : relativeExpiry(session.expires_in_seconds);
-  return `Controller ${session.id} · ${session.status} · ${session.connections} connections · ${session.frames} frames · ${expiry}`;
+  const family = session.family ? ` · ${session.family}` : "";
+  return `Controller ${session.id}${family} · ${session.status} · ${session.connections} connections · ${session.frames} frames · ${expiry}`;
 }

@@ -4,7 +4,8 @@ Status: implementation candidate; build and consumer acceptance unverified.
 The first implementation uses existing bounded polling on the dedicated owner,
 not descriptor readiness; motion scale/orientation and sampling require host
 validation. The gyro zero action uses one fresh stationary sample; no attitude
-fusion or touchpad is implemented. Existing latest-state transport can coalesce
+fusion or touchpad is implemented. Select DualSense before PIN or join-request pairing;
+QR auto-pair initially selects the default Xbox layout. Existing latest-state transport can coalesce
 short transitions. These are explicit follow-up gates.
 Plan of record: [repository handoff](repository-handoff.md). Base: M2.5 PR #9
 (stacked on #8 and #7), head 805d763be77af11018c2d387d4d1d8ad0ed8acba.

@@ -90,7 +90,11 @@ impl InputFrame {
         {
             return Err("trigger outside normalized range");
         }
-        if self.motion.as_ref().is_some_and(|motion| !motion.valid(self.client_ms)) {
+        if self
+            .motion
+            .as_ref()
+            .is_some_and(|motion| !motion.valid(self.client_ms))
+        {
             return Err("invalid motion sample");
         }
         Ok(())
@@ -166,7 +170,10 @@ mod tests {
             ..InputFrame::default()
         };
         assert!(frame.validate().is_ok());
-        assert_eq!(parse_frame(&serde_json::to_vec(&frame).unwrap()).unwrap(), frame);
+        assert_eq!(
+            parse_frame(&serde_json::to_vec(&frame).unwrap()).unwrap(),
+            frame
+        );
         frame.v = 1;
         assert!(frame.validate().is_err());
         frame.v = 2;

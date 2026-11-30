@@ -41,10 +41,17 @@ let motionListening = false;
 let lastSensorMs: number | null = null;
 let eventInterval = 0;
 
-function vector(x: number | null, y: number | null, z: number | null):
-  [number, number, number] | null {
-  return x !== null && y !== null && z !== null &&
-    Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+function vector(
+  x: number | null,
+  y: number | null,
+  z: number | null,
+): [number, number, number] | null {
+  return x !== null &&
+    y !== null &&
+    z !== null &&
+    Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    Number.isFinite(z)
     ? [x, y, z]
     : null;
 }
@@ -58,7 +65,11 @@ function captureMotion(event: DeviceMotionEvent) {
   // DeviceMotion beta/gamma/alpha are rotations about X/Y/Z respectively.
   const rawGyro = r ? vector(r.beta, r.gamma, r.alpha) : null;
   const gyro = rawGyro
-    ? vector(rawGyro[0] - bias[0], rawGyro[1] - bias[1], rawGyro[2] - bias[2])
+    ? vector(
+        rawGyro[0] - bias[0],
+        rawGyro[1] - bias[1],
+        rawGyro[2] - bias[2],
+      )
     : null;
   const angle = ((screen.orientation?.angle ?? 0) % 360 + 360) % 360;
   motion = {
@@ -70,40 +81,51 @@ function captureMotion(event: DeviceMotionEvent) {
   };
   if (lastSensorMs !== null) {
     const delta = now - lastSensorMs;
-    eventInterval = eventInterval === 0 ? delta : 0.9 * eventInterval + 0.1 * delta;
+    eventInterval =
+      eventInterval === 0 ? delta : 0.9 * eventInterval + 0.1 * delta;
   }
   lastSensorMs = now;
 }
 
-required<HTMLButtonElement>("#enable-motion").addEventListener("click", async () => {
-  if (typeof DeviceMotionEvent === "undefined") {
-    motionStatus.textContent = "Motion API unavailable";
-    return;
-  }
-  const api = DeviceMotionEvent as typeof DeviceMotionEvent & {
-    requestPermission?: () => Promise<string>;
-  };
-  try {
-    if (api.requestPermission && (await api.requestPermission()) !== "granted") {
-      motionStatus.textContent = "Motion permission denied";
+required<HTMLButtonElement>("#enable-motion").addEventListener(
+  "click",
+  async () => {
+    if (typeof DeviceMotionEvent === "undefined") {
+      motionStatus.textContent = "Motion API unavailable";
       return;
     }
-    if (!motionListening) {
-      window.addEventListener("devicemotion", captureMotion);
-      motionListening = true;
+    const api = DeviceMotionEvent as typeof DeviceMotionEvent & {
+      requestPermission?: () => Promise<string>;
+    };
+    try {
+      if (
+        api.requestPermission &&
+        (await api.requestPermission()) !== "granted"
+      ) {
+        motionStatus.textContent = "Motion permission denied";
+        return;
+      }
+      if (!motionListening) {
+        window.addEventListener("devicemotion", captureMotion);
+        motionListening = true;
+      }
+      motionStatus.textContent = "Waiting for sensor samples";
+    } catch {
+      motionStatus.textContent = "Motion permission failed";
     }
-    motionStatus.textContent = "Waiting for sensor samples";
-  } catch {
-    motionStatus.textContent = "Motion permission failed";
-  }
-});
+  },
+);
 
 required<HTMLButtonElement>("#calibrate-motion").addEventListener("click", () => {
   if (!motion?.gyro || performance.now() - motion.sample_ms > 250) {
     motionStatus.textContent = "No fresh gyro sample to calibrate";
     return;
   }
-  bias = [bias[0] + motion.gyro[0], bias[1] + motion.gyro[1], bias[2] + motion.gyro[2]];
+  bias = [
+    bias[0] + motion.gyro[0],
+    bias[1] + motion.gyro[1],
+    bias[2] + motion.gyro[2],
+  ];
   motion = null;
   motionStatus.textContent = "Gyro bias zeroed; gravity unchanged";
 });
@@ -123,15 +145,23 @@ function sendSnapshot() {
   }
   sequence += 1;
   const now = performance.now();
-  const currentMotion = motion && now - motion.sample_ms <= 250 ? motion : null;
+  const currentMotion =
+    motion && now - motion.sample_ms <= 250 ? motion : null;
   if (activeFamily === "dualsense" && motionListening) {
     motionStatus.textContent = currentMotion
       ? `Gyro: ${currentMotion.gyro ? "available" : "missing"} · Gravity: ${currentMotion.gravity ? "available" : "missing"} · ${eventInterval > 0 ? Math.round(1000 / eventInterval) : 0} Hz`
       : "No fresh sensor sample";
   }
-  socket.send(JSON.stringify(snapshot(
-    state, sequence, now, activeFamily === "dualsense" ? currentMotion : undefined,
-  )));
+  socket.send(
+    JSON.stringify(
+      snapshot(
+        state,
+        sequence,
+        now,
+        activeFamily === "dualsense" ? currentMotion : undefined,
+      ),
+    ),
+  );
 }
 
 function resetControls() {
@@ -277,7 +307,9 @@ function connect() {
     ready = true;
     reconnectUntil = null;
     sequence = 0;
-    setStatus(activeFamily === "dualsense" ? "DualSense connected" : "Controller connected");
+    setStatus(
+      activeFamily === "dualsense" ? "DualSense connected" : "Controller connected",
+    );
     pairView.classList.add("hidden");
     controller.classList.remove("hidden");
     intervalId = window.setInterval(sendSnapshot, 1000 / 60);
