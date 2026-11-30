@@ -68,3 +68,27 @@ pre {
   background: #20242e;
   padding: 0.75rem;
 }
+
+#layout section.directional {
+  grid-column: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  text-align: center;
+}
+#layout.wii section.directional {
+  grid-column: 1 / -1;
+}
+.directional h2 {
+  grid-column: 1 / -1;
+}
+.directional button:nth-of-type(1),
+.directional button:nth-of-type(4) {
+  grid-column: 2;
+}
+.directional button:nth-of-type(2) {
+  grid-column: 1;
+}
+.directional button:nth-of-type(3) {
+  grid-column: 3;
+}

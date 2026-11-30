@@ -85,3 +85,12 @@ the separate supporting package, and neither M4 gate has been executed on
 the target host. The newer upstream root API and lockfile migration are a
 separate dependency change. The preview does not change the daemon's supported
 controller selector or imply that any game receives these inputs.
+
+The version-3 preview snapshot has a family tag, sequence, monotonic timestamp,
+motion validity, and family-specific normalized fields. `src/advanced_input.rs`
+validates that contract and provides candidate signed-position/trigger scaling
+without creating a device. Ibex has two analog sticks, matching the newer
+native API. Native Steam motion additionally requires a valid acceleration and
+quaternion sample (see the candidate revision's `SteamMotionSample` docs);
+browser angular rate alone is insufficient. Do not fabricate a stationary
+quaternion or a Wii factory calibration to claim native motion support.

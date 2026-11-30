@@ -66,7 +66,21 @@ test("stale motion becomes unavailable", () => {
     gyro: [1, 2, 3],
     acceleration: null,
     gravity: null,
+    orientation: 0,
   };
-  assert.ok(snapshot(state, 200).motion);
-  assert.equal(snapshot(state, 351).motion, null);
+  assert.ok(snapshot(state, 200).meta.motion);
+  assert.equal(snapshot(state, 351).meta.motion, null);
+});
+
+test("Ibex stick positions are independently represented", () => {
+  const state = newLayout("ibex");
+  assert.ok(setContact(state, "left-stick", 1, [-1, 0]));
+  assert.ok(setContact(state, "right-stick", 2, [0, 1]));
+  const result = snapshot(state, 5, 9);
+  if (result.family !== "ibex") throw new Error("Unexpected family");
+  assert.deepEqual(result.sticks, [
+    [-1, 0],
+    [0, 1],
+  ]);
+  assert.equal(result.meta.seq, 9);
 });

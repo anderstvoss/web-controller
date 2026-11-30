@@ -1,7 +1,5 @@
 import {
-  IBEX_BUTTONS,
-  WII_BUTTONS,
-  newLayout,
+   newLayout,
   position,
   releaseAll,
   releasePointer,
@@ -25,9 +23,14 @@ const output = requireElement<HTMLElement>("#output");
 const motionStatus = requireElement<HTMLElement>("#motion-status");
 let state = newLayout("wii");
 let listening = false;
+let sequence = 0;
 
 function renderState() {
-  output.textContent = JSON.stringify(snapshot(state, performance.now()), null, 2);
+  output.textContent = JSON.stringify(
+    snapshot(state, performance.now(), ++sequence),
+    null,
+    2,
+  );
   for (const button of layout.querySelectorAll<HTMLButtonElement>(
     "[data-control]",
   )) {
@@ -117,6 +120,9 @@ function group(label: string, names: readonly string[]) {
   const heading = document.createElement("h2");
   heading.textContent = label;
   section.append(heading);
+  if (label === "D-pad" || label === "Face buttons") {
+    section.className = "directional";
+  }
   for (const name of names) section.append(control(name));
   return section;
 }
@@ -128,7 +134,8 @@ function buildLayout() {
   extension.hidden = state.family !== "wii";
   if (state.family === "wii") {
     layout.append(
-      group("Wii Remote", WII_BUTTONS.filter((name) => name !== "C" && name !== "Z")),
+      group("D-pad", ["Up", "Left", "Right", "Down"]),
+      group("Wii Remote", ["A", "B", "Minus", "Home", "Plus", "One", "Two"]),
       surface("point"),
     );
     if (state.nunchuk) {
@@ -136,10 +143,15 @@ function buildLayout() {
     }
   } else {
     layout.append(
-      group("Ibex controls", IBEX_BUTTONS),
+      group("Shoulders and grips", ["L2", "L1", "L4", "L5", "R4", "R5", "R1", "R2"]),
+      group("D-pad", ["Up", "Left", "Right", "Down"]),
+      group("Face buttons", ["Y", "X", "B", "A"]),
       surface("left-pad"),
       surface("right-pad"),
-      surface("stick"),
+      group("Pad clicks", ["Left pad click", "Right pad click"]),
+      surface("left-stick"),
+      surface("right-stick"),
+      group("System and stick clicks", ["View", "Steam", "QAM", "Menu", "L3", "R3"]),
     );
   }
   renderState();
@@ -178,6 +190,7 @@ function captureMotion(event: DeviceMotionEvent) {
     gravity: g ? vector(g.x, g.y, g.z) : null,
     acceleration: a ? vector(a.x, a.y, a.z) : null,
     gyro: r ? vector(r.beta, r.gamma, r.alpha) : null,
+    orientation: ((screen.orientation?.angle ?? 0) % 360 + 360) % 360,
   };
   motionStatus.textContent = "Raw browser sensor samples (not calibrated)";
 }

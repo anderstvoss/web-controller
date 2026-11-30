@@ -30,6 +30,7 @@ export const IBEX_BUTTONS = [
   "Menu",
   "View",
   "Steam",
+  "QAM",
   "L1",
   "R1",
   "L2",
@@ -55,6 +56,7 @@ export interface PreviewMotion {
   gravity: [number, number, number] | null;
   acceleration: [number, number, number] | null;
   gyro: [number, number, number] | null;
+  orientation: number;
 }
 
 export interface LayoutState {
@@ -110,7 +112,9 @@ function acceptsSurface(state: LayoutState, name: string): boolean {
   if (state.family === "wii") {
     return name === "point" || (state.nunchuk && name === "nunchuk");
   }
-  return name === "left-pad" || name === "right-pad" || name === "stick";
+  return ["left-pad", "right-pad", "left-stick", "right-stick"].includes(
+    name,
+  );
 }
 
 export function setButton(
@@ -172,7 +176,7 @@ export function releaseAll(state: LayoutState) {
   state.motion = null;
 }
 
-export function snapshot(state: LayoutState, now: number) {
+export function snapshot(state: LayoutState, now: number, seq = 0) {
   const contact = (name: string) => {
     const value = state.surfaces.get(name);
     return value
@@ -182,25 +186,29 @@ export function snapshot(state: LayoutState, now: number) {
   const motion =
     state.motion && now - state.motion.sample_ms <= 250 ? state.motion : null;
   const buttons = [...state.buttons.keys()].sort();
+  const meta = { v: 3, seq, client_ms: now, motion };
   if (state.family === "wii") {
     return {
-      family: "wii",
+      family: "wii" as const,
+      meta,
       buttons,
       point: contact("point"),
       nunchuk: state.nunchuk
         ? { stick: contact("nunchuk")?.position ?? [0, 0] }
         : null,
-      motion,
     };
   }
   return {
-    family: "ibex",
+    family: "ibex" as const,
+    meta,
     buttons,
     left_pad: contact("left-pad"),
     right_pad: contact("right-pad"),
-    stick: contact("stick")?.position ?? [0, 0],
+    sticks: [
+      contact("left-stick")?.position ?? [0, 0],
+      contact("right-stick")?.position ?? [0, 0],
+    ],
     left_trigger: state.buttons.has("L2") ? 1 : 0,
     right_trigger: state.buttons.has("R2") ? 1 : 0,
-    motion,
   };
 }
