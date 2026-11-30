@@ -232,9 +232,7 @@ fn service_owner(
 
         if service_due {
             device.service()?;
-            deadline = device
-                .next_service_in()
-                .map(|delay| Instant::now() + delay);
+            deadline = device.next_service_in().map(|delay| Instant::now() + delay);
         }
         service_due = wait_for_service(device, deadline)?;
     }
@@ -266,14 +264,16 @@ fn wait_for_service(device: &OwnedDevice, deadline: Option<Instant>) -> Result<b
                 Interest::READABLE
             };
             let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
-            let ready = runtime.block_on(async {
-                let fd = AsyncFd::with_interest(BorrowedReadiness(descriptor), interest)?;
-                match tokio::time::timeout(delay, fd.ready(interest)).await {
-                    Ok(Ok(_)) => Ok::<bool, std::io::Error>(true),
-                    Ok(Err(error)) => Err(error),
-                    Err(_) => Ok(false),
-                }
-            }).map_err(|error| error.to_string())?;
+            let ready = runtime
+                .block_on(async {
+                    let fd = AsyncFd::with_interest(BorrowedReadiness(descriptor), interest)?;
+                    match tokio::time::timeout(delay, fd.ready(interest)).await {
+                        Ok(Ok(_)) => Ok::<bool, std::io::Error>(true),
+                        Ok(Err(error)) => Err(error),
+                        Err(_) => Ok(false),
+                    }
+                })
+                .map_err(|error| error.to_string())?;
             Ok(ready || deadline.is_some_and(|end| Instant::now() >= end))
         }
         Some(ServiceReadiness::Poll) => {
