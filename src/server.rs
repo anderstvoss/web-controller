@@ -237,6 +237,8 @@ async fn serve_socket(mut socket: WebSocket, mut lease: SocketLease) {
         return;
     }
     let mut sequence = None;
+    let mut client_ms = None;
+    let mut last_motion: Option<(f64, Instant)> = None;
     let mut budget = BURST;
     let mut last = Instant::now();
     loop {
@@ -257,13 +259,30 @@ async fn serve_socket(mut socket: WebSocket, mut lease: SocketLease) {
         budget -= 1.0;
         match message {
             Message::Text(raw) => {
-                let Ok(frame) = parse_frame(raw.as_bytes()) else {
+                let Ok(mut frame) = parse_frame(raw.as_bytes()) else {
                     break;
                 };
-                if sequence.is_some_and(|old| frame.seq <= old) {
+                if sequence.is_some_and(|old| frame.seq <= old)
+                    || client_ms.is_some_and(|old| frame.client_ms < old)
+                {
                     break;
                 }
                 sequence = Some(frame.seq);
+                client_ms = Some(frame.client_ms);
+                if let Some(motion) = &frame.motion {
+                    let sample_ms = motion.sample_ms;
+                    if last_motion.is_some_and(|(old, _)| sample_ms < old) {
+                        break;
+                    }
+                    if last_motion.is_none_or(|(old, _)| sample_ms > old) {
+                        last_motion = Some((sample_ms, now));
+                    }
+                    if last_motion.is_some_and(|(_, received)| {
+                        now.duration_since(received) > Duration::from_millis(250)
+                    }) {
+                        frame.motion = None;
+                    }
+                }
                 lease.publish(frame);
             }
             Message::Close(_) | Message::Binary(_) => break,

@@ -111,6 +111,9 @@ pub fn parse_frame(bytes: &[u8]) -> Result<InputFrame, &'static str> {
     }
     let frame: InputFrame = serde_json::from_slice(bytes).map_err(|_| "invalid input JSON")?;
     frame.validate()?;
+    if frame.v == 1 && bytes.len() > 512 {
+        return Err("version 1 frame too large");
+    }
     Ok(frame)
 }
 

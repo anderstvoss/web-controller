@@ -65,11 +65,7 @@ function captureMotion(event: DeviceMotionEvent) {
   // DeviceMotion beta/gamma/alpha are rotations about X/Y/Z respectively.
   const rawGyro = r ? vector(r.beta, r.gamma, r.alpha) : null;
   const gyro = rawGyro
-    ? vector(
-        rawGyro[0] - bias[0],
-        rawGyro[1] - bias[1],
-        rawGyro[2] - bias[2],
-      )
+    ? vector(rawGyro[0] - bias[0], rawGyro[1] - bias[1], rawGyro[2] - bias[2])
     : null;
   const angle = ((screen.orientation?.angle ?? 0) % 360 + 360) % 360;
   motion = {
@@ -81,8 +77,8 @@ function captureMotion(event: DeviceMotionEvent) {
   };
   if (lastSensorMs !== null) {
     const delta = now - lastSensorMs;
-    eventInterval =
-      eventInterval === 0 ? delta : 0.9 * eventInterval + 0.1 * delta;
+    const previous = eventInterval;
+    eventInterval = previous === 0 ? delta : 0.9 * previous + 0.1 * delta;
   }
   lastSensorMs = now;
 }
@@ -98,10 +94,10 @@ required<HTMLButtonElement>("#enable-motion").addEventListener(
       requestPermission?: () => Promise<string>;
     };
     try {
-      if (
-        api.requestPermission &&
-        (await api.requestPermission()) !== "granted"
-      ) {
+      const permission = api.requestPermission
+        ? await api.requestPermission()
+        : "granted";
+      if (permission !== "granted") {
         motionStatus.textContent = "Motion permission denied";
         return;
       }
@@ -302,14 +298,21 @@ function connect() {
       return;
     }
     activeFamily = event.data === "ready:dualsense" ? "dualsense" : "xbox360";
+    const labels =
+      activeFamily === "dualsense"
+        ? ["Cross", "Circle", "Square", "Triangle", "L1", "R1"]
+        : ["A", "B", "X", "Y", "LB", "RB"];
+    for (const [index, label] of labels.entries()) {
+      required<HTMLButtonElement>(`[data-button="${index}"]`).textContent = label;
+    }
     selectedFamily = activeFamily;
     motionPanel.classList.toggle("hidden", activeFamily !== "dualsense");
     ready = true;
     reconnectUntil = null;
     sequence = 0;
-    setStatus(
-      activeFamily === "dualsense" ? "DualSense connected" : "Controller connected",
-    );
+    const label =
+      activeFamily === "dualsense" ? "DualSense" : "Xbox 360-style";
+    setStatus(`${label} connected`);
     pairView.classList.add("hidden");
     controller.classList.remove("hidden");
     intervalId = window.setInterval(sendSnapshot, 1000 / 60);

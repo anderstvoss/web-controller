@@ -676,16 +676,18 @@ mod tests {
 
     #[test]
     fn reconnect_cannot_change_controller_family() {
-        let sessions = super::Sessions::default();
+        let sessions = Sessions::default();
         let (_, qr, _) = sessions.lock().invite(false).unwrap();
         let token = sessions.lock().redeem(&qr).unwrap();
         let lease = sessions
             .attach_family(&token, Some(crate::device::ControllerFamily::Dualsense))
             .unwrap();
         drop(lease);
-        assert!(sessions
-            .attach_family(&token, Some(crate::device::ControllerFamily::Xbox360))
-            .is_err());
+        assert!(
+            sessions
+                .attach_family(&token, Some(crate::device::ControllerFamily::Xbox360))
+                .is_err()
+        );
         let lease = sessions.attach(&token).unwrap();
         assert_eq!(lease.family, crate::device::ControllerFamily::Dualsense);
     }

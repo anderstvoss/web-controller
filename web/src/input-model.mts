@@ -36,7 +36,7 @@ export function snapshot(
     buttons: [...state.buttons],
     sticks: [...state.sticks],
     triggers: [...state.triggers],
-    ...(motion == null ? {} : { motion }),
+    ...(motion == null ? {} : { motion: structuredClone(motion) }),
   };
 }
 

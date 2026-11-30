@@ -1,9 +1,9 @@
 # M3 — Browser motion and native DualSense
 
 Status: implementation candidate; build and consumer acceptance unverified.
-The first implementation uses existing bounded polling on the dedicated owner,
-not descriptor readiness; motion scale/orientation and sampling require host
-validation. The gyro zero action uses one fresh stationary sample; no attitude
+The dedicated owner uses borrowed readiness and advertised deadlines with
+bounded snapshot checks; live cadence and motion scale/orientation require
+host validation. The gyro zero action uses one fresh stationary sample; no attitude
 fusion or touchpad is implemented. Select DualSense before PIN or join-request pairing;
 QR auto-pair initially selects the default Xbox layout. Existing latest-state transport can coalesce
 short transitions. These are explicit follow-up gates.
@@ -75,3 +75,17 @@ must not depend on browser sensor types or controller HID reports.
 Exit requires actual consumer motion evidence. Unavailable sensors or UHID
 failure must be documented, not silently substituted. Publish evidence with
 implemented / host-enumerated / consumer-validated statuses independently.
+
+## Host test (implementation candidate)
+
+Build web assets using the normal locked npm workflow, then start the daemon
+on a Linux host with non-root access to both uinput and UHID and a trusted
+HTTPS reverse proxy. Select DualSense in the player form before entering a
+PIN or requesting approval. Enable motion with the user-gesture button; hold
+still when zeroing the gyro. Confirm the actual application receives changing
+accelerometer and gyro values; compare orientations 0/90/180/270. Verify the
+Xbox controller remains isolated, reconnect preserves the exact family, and
+ending or kicking the session removes the device. Missing motion is carried
+as unavailable in the web contract; the pinned native API has only raw
+numeric channels, so it receives neutral counts for missing/stale channels.
+Do not interpret those counts as measured zero.

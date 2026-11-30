@@ -1,15 +1,20 @@
-//! Single-owner adapter to the upstream Xbox 360-style uinput controller.
+//! Single-owner adapter to exact upstream controller realizations.
 //! Network handlers may only publish full-state snapshots; they never own HID handles.
 use std::{
+    os::fd::{AsRawFd, RawFd},
     thread,
     time::{Duration, Instant},
 };
 
-use tokio::sync::{oneshot, watch};
+use tokio::{
+    io::{Interest, unix::AsyncFd},
+    sync::{oneshot, watch},
+};
 use virtualgamepad::{
     CreationOptions, DigitalControlUpdate, DpadDirection, DualSenseAxis, DualSenseControl,
-    DualSenseController, DualSenseTrigger, MotionSample, RealizationId, Xbox360Axis,
-    Xbox360Control, Xbox360Controller, Xbox360Trigger, create_dualsense, create_xbox360,
+    DualSenseController, DualSenseTrigger, MotionSample, ReadinessDescriptor, RealizationId,
+    ServiceReadiness, Xbox360Axis, Xbox360Control, Xbox360Controller, Xbox360Trigger,
+    create_dualsense, create_xbox360,
 };
 
 use crate::input::{InputFrame, MotionFrame};
@@ -23,6 +28,7 @@ pub enum ControllerFamily {
 }
 
 impl ControllerFamily {
+    #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Xbox360 => "xbox360",
@@ -67,7 +73,7 @@ const DPAD: [DpadDirection; 4] = [
 
 /// Input silence beyond this duration must not leave any pressed button held.
 const INPUT_TIMEOUT: Duration = Duration::from_millis(300);
-/// Bounded idle servicing until readiness integration lands.
+/// Maximum delay before checking snapshots and watchdog again.
 const MAX_SERVICE_WAIT: Duration = Duration::from_millis(2);
 
 #[must_use]
@@ -146,7 +152,7 @@ fn neutralize_xbox(device: &mut Xbox360Controller) -> Result<(), String> {
     device.commit().map_err(|error| error.to_string())
 }
 
-/// Execute on a dedicated blocking thread; no network IO or Tokio reactor work.
+/// Execute on a dedicated blocking thread; only descriptor waits use the Tokio reactor.
 ///
 /// Sends one startup result before any input is applied. Always closes the
 /// device on exit, including errors and closure of the snapshot channel.
@@ -177,20 +183,28 @@ pub fn run_owner(
         }
     };
     let _ = startup.send(Ok(()));
+    let outcome = service_owner(&mut device, &mut input);
+    let cleanup = device.neutralize();
+    device.close();
+    outcome.and(cleanup)
+}
+
+fn service_owner(
+    device: &mut OwnedDevice,
+    input: &mut watch::Receiver<DeviceInput>,
+) -> Result<(), String> {
     let mut last_controls: Option<InputFrame> = None;
     let mut last_seen = Instant::now();
     let mut stale = false;
-    let mut outcome = Ok(());
-
+    let mut service_due = true;
+    let mut deadline = None;
     let mut connection = 0;
     while let Ok(changed) = input.has_changed() {
         if changed {
             let next = input.borrow_and_update().clone();
             if (next.connection != connection || next.frame.is_none()) && !stale {
-                if let Err(error) = device.neutralize() {
-                    outcome = Err(error);
-                    break;
-                }
+                device.neutralize()?;
+                service_due = true;
                 stale = true;
                 last_controls = None;
             }
@@ -202,40 +216,72 @@ pub fn run_owner(
                     .as_ref()
                     .is_none_or(|old| !same_controls(old, &frame))
                 {
-                    if let Err(error) = device.apply(&frame) {
-                        outcome = Err(error);
-                        break;
-                    }
+                    device.apply(&frame)?;
+                    service_due = true;
                 }
                 last_controls = Some(frame);
             }
         }
 
         if !stale && last_seen.elapsed() > INPUT_TIMEOUT {
-            if let Err(error) = device.neutralize() {
-                outcome = Err(error);
-                break;
-            }
+            device.neutralize()?;
+            service_due = true;
             stale = true;
             last_controls = None;
         }
 
-        if let Err(error) = device.service() {
-            outcome = Err(error);
-            break;
+        if service_due {
+            device.service()?;
+            deadline = device
+                .next_service_in()
+                .map(|delay| Instant::now() + delay);
         }
-
-        let delay = device
-            .next_service_in()
-            .unwrap_or(MAX_SERVICE_WAIT)
-            .min(MAX_SERVICE_WAIT);
-        // Even with an immediate next deadline, never spin unboundedly.
-        thread::sleep(delay.max(Duration::from_micros(250)));
+        service_due = wait_for_service(device, deadline)?;
     }
+    Ok(())
+}
 
-    let cleanup = device.neutralize();
-    device.close();
-    outcome.and(cleanup)
+// The upstream descriptor is borrowed, never closed or retained by the owner.
+// Tokio's registration exists only during this bounded wait.
+struct BorrowedReadiness<'a>(ReadinessDescriptor<'a>);
+
+impl AsRawFd for BorrowedReadiness<'_> {
+    fn as_raw_fd(&self) -> RawFd {
+        self.0.raw_fd()
+    }
+}
+
+fn wait_for_service(device: &OwnedDevice, deadline: Option<Instant>) -> Result<bool, String> {
+    let now = Instant::now();
+    let remaining = deadline.map(|end| end.saturating_duration_since(now));
+    if remaining == Some(Duration::ZERO) {
+        return Ok(true);
+    }
+    let delay = remaining.unwrap_or(MAX_SERVICE_WAIT).min(MAX_SERVICE_WAIT);
+    match device.readiness() {
+        Some(ServiceReadiness::Descriptor(descriptor)) => {
+            let interest = if device.wants_write() {
+                Interest::READABLE | Interest::WRITABLE
+            } else {
+                Interest::READABLE
+            };
+            let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+            let ready = runtime.block_on(async {
+                let fd = AsyncFd::with_interest(BorrowedReadiness(descriptor), interest)?;
+                match tokio::time::timeout(delay, fd.ready(interest)).await {
+                    Ok(Ok(_)) => Ok::<bool, std::io::Error>(true),
+                    Ok(Err(error)) => Err(error),
+                    Err(_) => Ok(false),
+                }
+            }).map_err(|error| error.to_string())?;
+            Ok(ready || deadline.is_some_and(|end| Instant::now() >= end))
+        }
+        Some(ServiceReadiness::Poll) => {
+            thread::sleep(delay);
+            Ok(deadline.is_none_or(|end| Instant::now() >= end))
+        }
+        _ => Err("controller readiness unavailable".into()),
+    }
 }
 
 // The pinned upstream calibration advertises 8192 counts/g and 16 counts/(deg/s).
@@ -370,6 +416,20 @@ impl OwnedDevice {
         match self {
             Self::Xbox(device) => device.next_service_in(),
             Self::Sony(device) => device.next_service_in(),
+        }
+    }
+
+    fn readiness(&self) -> Option<ServiceReadiness<'_>> {
+        match self {
+            Self::Xbox(device) => device.readiness(),
+            Self::Sony(device) => device.readiness(),
+        }
+    }
+
+    fn wants_write(&self) -> bool {
+        match self {
+            Self::Xbox(device) => device.wants_write(),
+            Self::Sony(device) => device.wants_write(),
         }
     }
 
