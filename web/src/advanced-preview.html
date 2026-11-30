@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Advanced controller layout preview</title>
+    <link rel="stylesheet" href="/advanced-preview.css" />
+    <script type="module" src="/advanced-preview.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/">Back to pairing</a>
+      <h1>Advanced layout preview</h1>
+      <p>Local input inspection only. No virtual device or game connection.</p>
+    </header>
+    <label for="family">Controller family</label>
+    <select id="family">
+      <option value="wii">Wii Remote + MotionPlus</option>
+      <option value="ibex">Steam Controller 2026 (Ibex)</option>
+    </select>
+    <label id="extension">
+      <input type="checkbox" id="nunchuk" /> Nunchuk
+    </label>
+    <main id="layout"></main>
+    <section>
+      <button id="enable-motion" type="button">Enable motion</button>
+      <button id="clear" type="button">Release all</button>
+      <p id="motion-status">Motion not enabled</p>
+      <p>Acceleration: m/s². Gyroscope: degrees/s. Pointing: touch only.</p>
+      <h2>Current normalized input</h2>
+      <pre id="output"></pre>
+    </section>
+  </body>
+</html>

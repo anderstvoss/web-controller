@@ -7,6 +7,8 @@ this project adheres to [Semantic Versioning 2.0.0][semver].
 
 ## [Unreleased]
 
+- Add offline Wii and Steam Ibex layout preview; native support remains gated.
+
 ### Added
 
 - M2.5 separate loopback-only operator console with Bearer authentication, live session snapshots, controller exposure switch, GUI invitation issuance, join review, session kicks and runtime admission settings.

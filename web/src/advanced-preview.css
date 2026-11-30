@@ -1,0 +1,96 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  max-width: 66rem;
+  margin: 0 auto;
+  padding: 1rem;
+  background: #12151b;
+  color: #edf0f6;
+  font:
+    1rem system-ui,
+    sans-serif;
+}
+a {
+  color: #a4c9ff;
+}
+h1 {
+  font-size: 1.5rem;
+}
+h2 {
+  font-size: 1rem;
+}
+button,
+select {
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  color: inherit;
+  background: #272d39;
+  border: 1px solid #677184;
+  border-radius: 0.5rem;
+}
+button {
+  margin: 0.15rem;
+  touch-action: none;
+  user-select: none;
+}
+#layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+#layout.wii {
+  grid-template-columns: 1fr;
+  max-width: 23rem;
+  margin-inline: auto;
+}
+#layout section {
+  grid-column: 1 / -1;
+}
+#layout.wii section {
+  text-align: center;
+}
+.surface {
+  min-height: 9rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid #677184;
+  border-radius: 1rem;
+  background: #202a3b;
+  touch-action: none;
+  user-select: none;
+}
+.pressed {
+  background: #315f9a;
+}
+pre {
+  max-height: 20rem;
+  overflow: auto;
+  background: #20242e;
+  padding: 0.75rem;
+}
+
+#layout section.directional {
+  grid-column: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  text-align: center;
+}
+#layout.wii section.directional {
+  grid-column: 1 / -1;
+}
+.directional h2 {
+  grid-column: 1 / -1;
+}
+.directional button:nth-of-type(1),
+.directional button:nth-of-type(4) {
+  grid-column: 2;
+}
+.directional button:nth-of-type(2) {
+  grid-column: 1;
+}
+.directional button:nth-of-type(3) {
+  grid-column: 3;
+}

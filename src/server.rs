@@ -274,6 +274,10 @@ struct Assets {
     app: String,
     model: String,
     styles: String,
+    advanced_page: String,
+    advanced_model: String,
+    advanced_script: String,
+    advanced_style: String,
 }
 
 impl Assets {
@@ -290,6 +294,10 @@ impl Assets {
             app: read("app.mjs")?,
             model: read("input-model.mjs")?,
             styles: read("style.css")?,
+            advanced_page: read("advanced-preview.html")?,
+            advanced_model: read("advanced-model.mjs")?,
+            advanced_script: read("advanced-preview.mjs")?,
+            advanced_style: read("advanced-preview.css")?,
         })
     }
 }
@@ -322,12 +330,44 @@ async fn styles(State(state): State<ServiceState>) -> impl IntoResponse {
     )
 }
 
+async fn advanced_page(State(state): State<ServiceState>) -> impl IntoResponse {
+    (
+        security_headers("text/html; charset=utf-8"),
+        Html(state.assets.advanced_page.clone()),
+    )
+}
+
+async fn advanced_model(State(state): State<ServiceState>) -> impl IntoResponse {
+    (
+        security_headers("text/javascript; charset=utf-8"),
+        state.assets.advanced_model.clone(),
+    )
+}
+
+async fn advanced_script(State(state): State<ServiceState>) -> impl IntoResponse {
+    (
+        security_headers("text/javascript; charset=utf-8"),
+        state.assets.advanced_script.clone(),
+    )
+}
+
+async fn advanced_style(State(state): State<ServiceState>) -> impl IntoResponse {
+    (
+        security_headers("text/css; charset=utf-8"),
+        state.assets.advanced_style.clone(),
+    )
+}
+
 fn router(state: ServiceState) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/app.mjs", get(app_js))
         .route("/input-model.mjs", get(model_js))
         .route("/style.css", get(styles))
+        .route("/advanced-preview", get(advanced_page))
+        .route("/advanced-model.mjs", get(advanced_model))
+        .route("/advanced-preview.mjs", get(advanced_script))
+        .route("/advanced-preview.css", get(advanced_style))
         .route("/pair", post(pair))
         .route("/join/request", post(request_join))
         .route("/join/claim", post(claim_join))

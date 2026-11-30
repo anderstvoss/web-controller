@@ -171,6 +171,10 @@ fn test_state(sessions: Sessions) -> ServiceState {
             app: String::new(),
             model: String::new(),
             styles: String::new(),
+            advanced_page: String::new(),
+            advanced_model: String::new(),
+            advanced_script: String::new(),
+            advanced_style: String::new(),
         }),
     }
 }
